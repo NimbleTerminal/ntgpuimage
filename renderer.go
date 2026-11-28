@@ -22,7 +22,9 @@ type Options struct {
 	DepthFormat gputypes.TextureFormat
 	Label       string // optional prefix for GPU object labels
 
-	// Backends restricts native backend selection. Zero means all.
+	// Backends restricts native backend selection. Zero includes all registered
+	// backends, with software as a fallback. On macOS, build with the
+	// wgpu_moltenvk tag to include Vulkan alongside Metal.
 	Backends gputypes.Backends
 	// PowerPreference is forwarded to RequestAdapter.
 	PowerPreference gputypes.PowerPreference
@@ -245,7 +247,7 @@ func NewFromProvider(provider gpucontext.DeviceProvider, opts Options) (*Rendere
 func (r *Renderer) init(opts Options) error {
 	backends := opts.Backends
 	if backends == 0 {
-		backends = gputypes.BackendsAll
+		backends = gputypes.BackendsAll | gputypes.BackendsSoftware
 	}
 	inst, err := wgpu.CreateInstance(&wgpu.InstanceDescriptor{Backends: backends})
 	if err != nil {
