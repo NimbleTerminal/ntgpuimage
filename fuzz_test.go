@@ -1,3 +1,5 @@
+//go:build !(js && wasm)
+
 package ntgpuimage
 
 // Fuzz targets for the code that runs without a GPU: CPU mip generation, the
