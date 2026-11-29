@@ -1,29 +1,28 @@
 # Validation
 
-Results recorded on 2026-09-27 with wgpu v0.34.5 and naga v0.19.0.
-These are recorded test results, not guarantees for every device.
+Release checks run on 2026-11-29 with wgpu v0.35.6, gputypes v0.9.2, and naga v0.22.7.
 
 ## Test systems
 
 | Backend | System |
 | --- | --- |
-| Metal | Apple M3 Max, macOS, Go 1.27.1 |
-| Browser WebGPU | Chrome 154 on the same Mac; adapter reported `vendor=apple architecture=metal-3 fallback=false` |
-| Vulkan | NVIDIA GB10, driver 580.178.04, Ubuntu 24.04 arm64, Go 1.26.8, Khronos validation layer 1.4.328 |
+| Metal | Apple M5 Max, macOS 27.2.1, Go 1.27.4 |
+| Browser WebGPU | Chrome 158.0.8127.88 on the same Mac, adapter `vendor=apple architecture=metal-3 fallback=false` |
+| Vulkan | NVIDIA GB10, driver 580.178.04, Ubuntu 24.04.5 arm64, Go 1.27.3, Khronos validation layer 1.4.328 |
 
 ## Results
 
 | Check | Result |
 | --- | --- |
-| `task ci`: race tests, native and WASM vet, WASM build, Node helper tests | Pass |
-| `task test-gpu` on Metal | 37 pass, 1 skip (`TestDerivedUVShader`) |
-| `task test-browser` in headless Chrome | 39 pass, 0 skip |
-| `task test-vulkan` | 38 pass, 0 skip, 0 validation errors |
-| Both examples on Metal | Pass; PNG output inspected |
+| `task ci` | Passed native race tests, native and WASM vet, WASM build, and Node helper tests |
+| `task test-gpu` on Metal | 87 passed, 0 skipped |
+| `task test-browser` in headless Chrome | 84 passed, 0 skipped |
+| `task test-vulkan-remote HOST=dwarfspark.local` | 87 passed, 0 skipped, 0 Vulkan validation errors |
+| `task fuzz-smoke` | All four targets passed, 10 seconds per target |
 
-Node tests have no WebGPU device. Builds check compilation only. GPU tests
-log the adapter used; a software adapter does not test hardware GPU behavior.
-CI runs without a GPU. The hardware and browser tests were run separately.
+Counts include top-level tests and native fuzz targets. Subtests and individual
+seeds are excluded. Chrome runs one browser-specific test. The four fuzz
+targets run natively because Go reads seed directories from the filesystem.
 
 ## What the tests cover
 
@@ -43,14 +42,18 @@ Vulkan tests also run with the Khronos validation layer. `task test-vulkan`
 fails if the layer reports an error, does not load, or the tests use a
 backend other than Vulkan.
 
-Validation caught three layout errors that are now fixed:
+At commit `4535473` the GB10 produced the expected pixels but reported 83
+validation errors. In 44 cases an explicit barrier named `GENERAL` as the old
+layout of a color attachment in `COLOR_ATTACHMENT_OPTIMAL`
+(`VUID-VkImageMemoryBarrier-oldLayout-01197`). In the other 39, a draw
+expected to sample mip levels that were still in transfer layouts
+(`VUID-vkCmdDraw-None-09600`).
 
-- Standalone readback declared a render-attachment transition after the
-  target had already moved to the copy-source layout.
-- Uploaded texture readback copied from the shader-read layout. It now
-  transitions to CopySrc for the copy and back afterward.
-- A render pass that loaded the previous frame could start in CopySrc.
-  `Render` now transitions back before the draw callback when needed.
+wgpu v0.35.6 tracks the subresources used by render passes, bind groups,
+queue writes, and copies. The renderer now relies on those transitions for
+readback and renders each mip level directly from a view of its predecessor.
+With these changes the full GB10 suite passed under the same validation layer
+with zero errors.
 
 To repeat the tests:
 
@@ -63,10 +66,17 @@ The script uses an installed validation layer. If none is available, it
 unpacks the `vulkan-validationlayers` package under `~/.cache/ntgpuimage`
 on the test machine without installing it system-wide.
 
+## Historical results with wgpu v0.34.5
+
+The September 27 baseline used naga v0.19.0. Metal on the Apple M3 Max passed
+37 tests and skipped one, Chrome 154 passed 39, and the GB10 passed 38 with
+zero validation errors. Both Metal examples produced the inspected PNGs.
+The dated findings below describe the implementation used for those runs.
+
 ### Render-target textures
 
-Run on 2026-10-13 on the Vulkan system above with the same wgpu, naga and
-validation layer: `task test-vulkan-remote`, 51 tests, 0 validation
+Run on 2026-10-13 on the GB10 with wgpu v0.34.5, naga v0.19.0 and
+validation layer 1.4.328: `task test-vulkan-remote`, 51 tests, 0 validation
 errors, after these findings in wgpu v0.34.5:
 
 - A render pass leaves an attachment that also has `TextureBinding` usage
@@ -295,7 +305,7 @@ check lacks parentheses, so multiplication applies to the fallback value.
 The examples and texture tests list UV coordinates explicitly to avoid
 this bug. `TestDerivedUVShader` uses the affected expression and skips on
 Metal when pipeline creation fails. The test passes in Chrome and on Vulkan.
-Once it passes on Metal, the workaround can be removed.
+The test passed on Metal in the November 29 run with naga v0.22.7.
 
 ## Not tested
 

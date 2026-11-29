@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Upgraded wgpu to v0.35.6, gpucontext to v0.32.1, gputypes to v0.9.2,
+  goffi to v0.6.8, naga to v0.22.7, and x/sys to v0.50.0.
+- wgpu registers native backends automatically. The default renderer mask
+  includes the software backend for fallback. On macOS, build with
+  `-tags wgpu_moltenvk` to enable Vulkan alongside Metal.
+- Fixed Vulkan layout errors during rendering, mip generation, and readback.
+  Mip passes draw directly into each level. wgpu tracks the transitions.
+- Added native fuzz targets for mip chains, sRGB encoding, row copies, and
+  mip-level validation. Run all four with `task fuzz-smoke`. The js/wasm
+  test build excludes them because Chrome cannot read their seed directories.
+
 ## `0.6.0` — 2026-10-30
 
 - Borrow host devices with `NewFromDevice` or `NewFromProvider`; calls execute
