@@ -398,6 +398,13 @@ for a single pixel. All these readbacks share cancellable mapping and `Stats`.
 
 With [Task](https://taskfile.dev) installed, `task list` shows every task.
 
+To test unpublished wgpu and naga changes from sibling checkouts, run
+`go work init . ../wgpu ../naga` here. `go list -m -f '{{.Path}} {{.Dir}}'
+github.com/gogpu/wgpu github.com/gogpu/naga` shows which checkouts are active.
+Use `GOWORK=off task validate` to test the released versions in `go.mod`.
+The remote Vulkan task uses the test host's workspace. Set `REMOTE_DIR` to
+its ntgpuimage checkout to test the same dependency revisions there.
+
 | Task | Runs | Needs |
 | --- | --- | --- |
 | `task` | Race tests and builds of examples, the browser runner, and WASM | Nothing |

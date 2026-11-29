@@ -154,7 +154,7 @@ tasks:
     vars:
       REMOTE_DIR: '{{.REMOTE_DIR | default "/tmp/ntgpuimage-vulkan"}}'
     cmds:
-      - rsync -az --delete --exclude .git --exclude bin --exclude .task ./ {{.HOST}}:{{.REMOTE_DIR}}/
+      - rsync -az --delete --exclude .git --exclude bin --exclude .task --exclude /go.work --exclude /go.work.sum ./ {{.HOST}}:{{.REMOTE_DIR}}/
       - ssh {{.HOST}} 'cd {{.REMOTE_DIR}} && sh scripts/vulkan-validate.sh'
 
   validate:

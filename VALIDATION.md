@@ -24,6 +24,15 @@ Counts include top-level tests and native fuzz targets. Subtests and individual
 seeds are excluded. Chrome runs one browser-specific test. The four fuzz
 targets run natively because Go reads seed directories from the filesystem.
 
+### Local compiler validation
+
+With wgpu at the v0.35.6 tag (`01d4dfa`) and the local naga v0.22.7 fix
+(`4d541ee`), `task validate` passed on the Mac. The GB10 Vulkan suite passed
+with Khronos synchronization validation enabled and zero validation errors.
+On the Apple M5 Max, the original runtime-input shader returned
+`0xffffffff` for `firstLeadingBit(0xffffffffu)` with released naga and
+`31` with the fix. The signed all-ones case still returned `-1`.
+
 ## What the tests cover
 
 - Rendering with and without depth, resizing, and frame sequence numbers.

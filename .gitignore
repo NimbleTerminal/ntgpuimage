@@ -10,3 +10,5 @@ bin/
 /twopass-texture.png
 *.wasm
 *.test
+/go.work
+/go.work.sum
