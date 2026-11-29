@@ -126,8 +126,8 @@ func allBytes() *image.NRGBA {
 	return img
 }
 
-// TestSRGBTextureRoundTrip: sRGB storage changes only what shaders see. On
-// both readback paths ReadPixels returns the stored bytes exactly.
+// TestSRGBTextureRoundTrip: sRGB storage changes only what shaders see. ReadPixels
+// returns the stored bytes after uploads, updates, and render passes.
 //
 // Each case has its own renderer. gogpu v0.34.5 frees a texture's tracker
 // index on Release without clearing the device tracker's state for it, so
@@ -167,8 +167,7 @@ func TestSRGBTextureRoundTrip(t *testing.T) {
 		}
 		check(t, tex)
 	})
-	// A pass that loads the texture marks it drawn, so ReadPixels takes the
-	// blit path, which samples and therefore decodes.
+	// Loading and storing the attachment must preserve its encoded bytes.
 	for _, depth := range []bool{false, true} {
 		name := "drawn"
 		if depth {

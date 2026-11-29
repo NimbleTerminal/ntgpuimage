@@ -84,26 +84,11 @@ func (f *Frame) RenderTo(t *Texture, draw func(*Frame) error) error {
 	if t.generatesMips() && t.mipFrame == f.Seq {
 		return &Error{Op: op, Err: errors.New("a mipmapped render target can be drawn into once per frame")}
 	}
-	// On Vulkan a pass leaves an attachment that also has TextureBinding
-	// usage in the GENERAL layout, and a pass with LoadOp Load expects to
-	// find it there, while sampling needs SHADER_READ_ONLY. gogpu's usage
-	// tracker records only the attachment usage, so it never moves the
-	// texture itself. A written texture rests in SHADER_READ_ONLY and is
-	// moved to GENERAL before the pass; a new one starts undefined and the
-	// pass handles that. Both are no-ops on Metal and in the browser.
-	if t.written {
-		transition(f.Encoder, t.texture, gputypes.TextureUsageTextureBinding, generalLayout)
-	}
 	sub := &Frame{Device: f.Device, Encoder: f.Encoder, Color: t.colorView, Depth: t.depthView, Width: t.width, Height: t.height, Seq: f.Seq, r: f.r, nested: true}
 	err := draw(sub)
 	*sub = Frame{}
-	if err == nil {
-		transition(f.Encoder, t.texture, generalLayout, gputypes.TextureUsageTextureBinding)
-		if t.generatesMips() {
-			// Level 0 is in the sampled layout now; fill the rest of the
-			// chain before anything later in this frame samples it.
-			err = t.generateMips(f.Encoder)
-		}
+	if err == nil && t.generatesMips() {
+		err = t.generateMips(f.Encoder)
 	}
 	if err != nil {
 		// The pass may be half recorded, so the frame cannot be submitted
@@ -114,20 +99,9 @@ func (f *Frame) RenderTo(t *Texture, draw func(*Frame) error) error {
 		}
 		return err
 	}
-	t.written, t.drawn, t.mipFrame = true, true, f.Seq
-	if t.generatesMips() {
-		t.mipsFilled = true
-	}
+	t.written, t.mipFrame = true, f.Seq
 	return nil
 }
-
-// generalLayout names the Vulkan GENERAL image layout in a barrier. gogpu
-// derives the layout from a usage, and StorageBinding is the only usage it
-// maps to GENERAL; TextureBinding is added so the access and stage masks
-// also cover fragment sampling. The texture need not have been created
-// with either usage: the backend uses the mask only to pick layouts and
-// masks, and Metal and the browser ignore barriers altogether.
-const generalLayout = gputypes.TextureUsageStorageBinding | gputypes.TextureUsageTextureBinding
 
 // Stats reports where a render or readback spent its time.
 type Stats struct {
@@ -166,7 +140,6 @@ type Renderer struct {
 	mips          map[gputypes.TextureFormat]*wgpu.RenderPipeline // render-target mip generation by format, created on first use
 	mipModule     *wgpu.ShaderModule
 	mipSampler    *wgpu.Sampler
-	mipSink       *wgpu.Buffer // one padded row; see mipgen_target.go
 	textures      map[*Texture]struct{}
 
 	seq    uint64
@@ -445,10 +418,6 @@ func (r *Renderer) releaseAll() {
 		r.mipSampler.Release()
 		r.mipSampler = nil
 	}
-	if r.mipSink != nil {
-		r.mipSink.Release()
-		r.mipSink = nil
-	}
 	if r.blitLayout != nil {
 		r.blitLayout.Release()
 		r.blitLayout = nil
@@ -634,22 +603,6 @@ func (r *Renderer) render(ctx context.Context, draw func(*Frame) error, readback
 	if err != nil {
 		return nil, st, &Error{Op: "create encoder", Err: err}
 	}
-	// gogpu records one usage per texture for each submission, and before
-	// the submission it moves the texture there from its previous usage.
-	// That covers a draw alone and a readback alone. A draw followed by a
-	// readback is recorded as CopySrc, so the texture arrives in CopySrc and
-	// both transitions around the draw are declared here. They are layout
-	// barriers on Vulkan and no-ops on Metal and in the browser. A new
-	// texture has no previous usage and is not moved.
-	drawAndCopy := draw != nil && readback
-	if drawAndCopy && t.drawn {
-		transition(enc, t.color, gputypes.TextureUsageCopySrc, gputypes.TextureUsageRenderAttachment)
-	} else if drawAndCopy {
-		// A new target is undefined. Moving it to the attachment layout
-		// here keeps the transition after the draw correct even when the
-		// draw only renders into textures and never attaches the target.
-		transition(enc, t.color, 0, gputypes.TextureUsageRenderAttachment)
-	}
 	if draw != nil {
 		frame := &Frame{Device: r.device, Encoder: enc, Color: t.colorView, Depth: t.depthView, Width: t.width, Height: t.height, Seq: r.seq, r: r}
 		err := draw(frame)
@@ -672,11 +625,6 @@ func (r *Renderer) render(ctx context.Context, draw func(*Frame) error, readback
 	st.Draw = time.Since(start)
 
 	submitStart := time.Now()
-	if drawAndCopy {
-		// Without this gogpu also rejects the copy, because the encoder has
-		// used the texture as an attachment.
-		transition(enc, t.color, gputypes.TextureUsageRenderAttachment, gputypes.TextureUsageCopySrc)
-	}
 	if readback {
 		if t.staging == nil { // dropped after a failed or cancelled wait
 			if t.staging, err = r.newStaging(t); err != nil {

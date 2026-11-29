@@ -17,8 +17,8 @@ import (
 // The callback follows Frame.RenderTo rules. An error after draw starts requires
 // discarding the encoder. Validation errors before draw leave it usable.
 // If an encoder containing a successful call is abandoned or fails submission,
-// recreate the affected textures before using them again: their tracked layouts
-// assume the recorded commands execute. Calls must follow host submission order.
+// recreate the affected textures before using them again. The renderer marks
+// the recorded writes as available. Calls must follow host submission order.
 func (r *Renderer) RenderTexture(enc *wgpu.CommandEncoder, t *Texture, draw func(*Frame) error) error {
 	if enc == nil || draw == nil {
 		return &Error{Op: "render texture", Err: errors.New("nil encoder or draw callback")}

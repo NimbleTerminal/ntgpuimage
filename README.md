@@ -231,10 +231,8 @@ An `SRGB` target averages in linear light and encodes on write; alpha is not
 weighted into RGB. Generated levels stay within 2/255 per channel of
 `MipChain` over a 64×32 chain on Metal, Chrome, and Vulkan. The `Depth`
 attachment keeps one level, `ReadPixels` returns level 0, and such a texture
-can be drawn into once per frame. Because gogpu v0.34.5 reports every texture
-view at the base size, each level is drawn into a persistent scratch target of
-its own size and copied into place; the scratch targets hold about a third of
-level 0.
+can be drawn into once per frame. Each mip pass samples a single-level view
+and renders directly into the next level of the same texture.
 
 ## Texture formats
 
@@ -287,11 +285,9 @@ img, _, err := r.Render(ctx, func(f *ntgpuimage.Frame) error {
 
 - Attach the views of the nested `Frame`, not the outer one. The nested
   `Frame` is cleared when its callback returns.
-- `RenderTo` records the layout transitions the pass needs on Vulkan, and
-  `ReadPixels` on a drawn texture goes through a GPU blit rather than a
-  direct copy, so both pass the Vulkan validation layer; see
-  [VALIDATION.md](./VALIDATION.md). Both are no-ops on Metal and in the
-  browser.
+- wgpu tracks Vulkan layouts for rendering, sampling, and copying each mip
+  level. `ReadPixels` copies stored 8-bit texels directly and uses a GPU
+  blit to convert Float16 to 8-bit output.
 - A render target has a fixed size. To change it, create a new texture and
   close the old one. `Renderer.Resize` does not affect textures.
 - `Depth: true` allocates a `Depth24Plus` attachment for the texture and
@@ -350,7 +346,7 @@ another encoder, an update, or readback. Later passes in the same encoder may
 sample them. Do not release their resources until the GPU finishes. Render a
 mipmapped texture at most once per encoder. If an encoder with successful
 `RenderTexture` calls is abandoned or fails submission, recreate its affected
-textures: their tracked layouts assume those commands execute. A callback
+textures: the renderer marks the recorded writes as available. A callback
 must not call renderer methods; it already holds the serialization lock.
 
 Both constructors accept `Options{Width: 0, Height: 0}`. Use `Resize(w, h)`

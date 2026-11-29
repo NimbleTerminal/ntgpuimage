@@ -6,7 +6,6 @@ import (
 	"image"
 	"time"
 
-	"github.com/gogpu/gputypes"
 	"github.com/gogpu/wgpu"
 )
 
@@ -37,16 +36,6 @@ func depad(dst, src []byte, width, height, bytesPerRow int) error {
 		copy(dst[y*row:(y+1)*row], src[y*bytesPerRow:y*bytesPerRow+row])
 	}
 	return nil
-}
-
-// transition declares that a texture moves from one usage to another inside
-// an encoder.
-func transition(enc *wgpu.CommandEncoder, tex *wgpu.Texture, from, to gputypes.TextureUsage) {
-	enc.TransitionTextures([]wgpu.TextureBarrier{{
-		Texture: tex,
-		Range:   wgpu.TextureRange{Aspect: gputypes.TextureAspectAll, MipLevelCount: 1, ArrayLayerCount: 1},
-		Usage:   wgpu.TextureUsageTransition{OldUsage: from, NewUsage: to},
-	}})
 }
 
 // encodeReadback records a copy of an RGBA8 texture into a staging buffer

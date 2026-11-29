@@ -23,27 +23,8 @@ import (
 // linear light and encoded again on write, like MipChain with SRGB; alpha
 // is not weighted into RGB, like MipChain without AlphaWeighted.
 //
-// Each level is drawn into a one-level scratch texture of its own size and
-// then copied into the mip level, rather than attached through a mip view.
-// In gogpu v0.34.5 every texture view reports the base texture's size: the
-// Vulkan backend sizes a pass's framebuffer from that, and the core layer
-// compares attachments with it, so a mip view cannot be a correct render
-// attachment on every backend. The scratch textures persist with the
-// texture and together hold about a third of level 0.
-//
-// gogpu's submit-time usage tracker records one usage per texture per
-// submission and, before the command buffer runs, records a whole-texture
-// barrier from the usage it holds to the new one unless both are the same
-// hardware-ordered usage. Copy destination is not ordered, so a frame that
-// ended with the level copies would make every later generating frame start
-// with a TRANSFER_DST→TRANSFER_DST barrier on a texture that actually rests
-// in the sampled layout. Each generation therefore ends by copying one texel
-// of the last level into a renderer-owned sink buffer: copy source is
-// ordered, so the tracker holds CopySrc for the texture from its first pass
-// on and later generating frames merge without a barrier, and the explicit
-// per-level transitions here describe the real layouts. A second render
-// pass on the texture in the same frame would conflict with the copy usages
-// inside gogpu, so RenderTo accepts a mipmapped render target once per frame.
+// Each pass samples a single-level view and writes to the next mip level.
+// wgpu tracks both subresources and inserts the required layout transitions.
 
 // downsampleShader draws the full target, sampling level 0 of the bound
 // view (one level of the chain) at the destination texel centers. UVs are
@@ -74,15 +55,6 @@ func levelSize(w, h, level int) (int, int) {
 		w, h = max(1, w/2), max(1, h/2)
 	}
 	return w, h
-}
-
-// transitionLevel is transition for one mip level.
-func transitionLevel(enc *wgpu.CommandEncoder, tex *wgpu.Texture, level int, from, to gputypes.TextureUsage) {
-	enc.TransitionTextures([]wgpu.TextureBarrier{{
-		Texture: tex,
-		Range:   wgpu.TextureRange{Aspect: gputypes.TextureAspectAll, BaseMipLevel: uint32(level), MipLevelCount: 1, ArrayLayerCount: 1},
-		Usage:   wgpu.TextureUsageTransition{OldUsage: from, NewUsage: to},
-	}})
 }
 
 // sampledPipelineLayout returns the pipeline layout with only the sampled
@@ -155,9 +127,8 @@ func (r *Renderer) downsamplePipeline(format gputypes.TextureFormat) (*wgpu.Rend
 	return pipeline, nil
 }
 
-// allocateMipTargets creates, for a mipmapped render target, one view and
-// one sampled bind group per level, and one scratch target per level below
-// 0. It runs inside allocateTexture, which releases t on error.
+// allocateMipTargets creates the attachment view and sampled bind group for
+// each level. Its caller releases partially allocated resources on error.
 func (t *Texture) allocateMipTargets() error {
 	r := t.r
 	sampler, err := r.mipSamplerHandle()
@@ -166,8 +137,6 @@ func (t *Texture) allocateMipTargets() error {
 	}
 	t.levelViews = make([]*wgpu.TextureView, t.mipLevels)
 	t.levelGroups = make([]*wgpu.BindGroup, t.mipLevels)
-	t.mipScratch = make([]*wgpu.Texture, t.mipLevels)
-	t.mipScratchViews = make([]*wgpu.TextureView, t.mipLevels)
 	for level := range t.mipLevels {
 		t.levelViews[level], err = r.device.CreateTextureView(t.texture, &wgpu.TextureViewDescriptor{
 			Label: r.label + ":mip-level", BaseMipLevel: uint32(level), MipLevelCount: 1, ArrayLayerCount: 1,
@@ -181,26 +150,6 @@ func (t *Texture) allocateMipTargets() error {
 		})
 		if err != nil {
 			return &Error{Op: "create mip level group", Err: err}
-		}
-		if level == 0 {
-			continue
-		}
-		w, h := levelSize(t.width, t.height, level)
-		t.mipScratch[level], err = r.device.CreateTexture(&wgpu.TextureDescriptor{
-			Label:         r.label + ":mip-scratch",
-			Size:          wgpu.Extent3D{Width: uint32(w), Height: uint32(h), DepthOrArrayLayers: 1},
-			MipLevelCount: 1,
-			SampleCount:   1,
-			Dimension:     gputypes.TextureDimension2D,
-			Format:        t.format,
-			Usage:         gputypes.TextureUsageRenderAttachment | gputypes.TextureUsageCopySrc,
-		})
-		if err != nil {
-			return &Error{Op: "create mip scratch texture", Err: err}
-		}
-		t.mipScratchViews[level], err = r.device.CreateTextureView(t.mipScratch[level], nil)
-		if err != nil {
-			return &Error{Op: "create mip scratch view", Err: err}
 		}
 	}
 	return nil
@@ -217,17 +166,7 @@ func (t *Texture) releaseMipTargets() {
 			v.Release()
 		}
 	}
-	for _, v := range t.mipScratchViews {
-		if v != nil {
-			v.Release()
-		}
-	}
-	for _, tex := range t.mipScratch {
-		if tex != nil {
-			tex.Release()
-		}
-	}
-	t.levelGroups, t.levelViews, t.mipScratchViews, t.mipScratch = nil, nil, nil, nil
+	t.levelGroups, t.levelViews = nil, nil
 }
 
 // generatesMips reports whether RenderTo, and Update where allowed, fill this
@@ -235,50 +174,16 @@ func (t *Texture) releaseMipTargets() {
 // whether the chain was allocated by Mipmaps or supplied to UploadTextureLevels.
 func (t *Texture) generatesMips() bool { return t.renderTarget && t.mipLevels > 1 }
 
-// mipSinkBuffer returns the buffer that generateMips copies one texel into,
-// creating it on first use on the executor. One padded row is the smallest
-// texture-to-buffer copy.
-func (r *Renderer) mipSinkBuffer() (*wgpu.Buffer, error) {
-	if r.mipSink != nil {
-		return r.mipSink, nil
-	}
-	sink, err := r.device.CreateBuffer(&wgpu.BufferDescriptor{Label: r.label + ":mip-sink", Size: rowAlign, Usage: wgpu.BufferUsageCopyDst})
-	if err != nil {
-		return nil, &Error{Op: "create mip sink buffer", Err: err}
-	}
-	r.mipSink = sink
-	return sink, nil
-}
-
-// generateMips records, for each level below 0, a pass into that level's
-// scratch target and a copy into the level, then the one-texel copy into the
-// sink buffer that settles the usage tracker. Level 0 must already be in the
-// sampled layout; each generated level is left there too. Levels below 0
-// are in the sampled layout once a generation or a full-chain upload has
-// filled them (t.mipsFilled), and undefined otherwise: WriteTexture into
-// level 0 alone leaves them undefined. The caller sets mipsFilled once the
-// recorded work is submitted. On failure the encoder may hold a partial
-// pass and must be discarded.
+// generateMips draws each level from its predecessor in the same encoder.
 func (t *Texture) generateMips(enc *wgpu.CommandEncoder) error {
 	pipeline, err := t.r.downsamplePipeline(t.format)
 	if err != nil {
 		return err
 	}
-	sink, err := t.r.mipSinkBuffer()
-	if err != nil {
-		return err
-	}
-	var previous gputypes.TextureUsage
-	if t.mipsFilled {
-		previous = gputypes.TextureUsageTextureBinding
-	}
 	for level := 1; level < t.mipLevels; level++ {
-		w, h := levelSize(t.width, t.height, level)
-		// LoadOp Clear starts the scratch pass from an undefined layout, so the
-		// scratch needs no transition back from its copy-source layout.
 		pass, err := enc.BeginRenderPass(&wgpu.RenderPassDescriptor{
 			Label:            t.r.label + ":mip-downsample",
-			ColorAttachments: []wgpu.RenderPassColorAttachment{{View: t.mipScratchViews[level], LoadOp: gputypes.LoadOpClear, StoreOp: gputypes.StoreOpStore}},
+			ColorAttachments: []wgpu.RenderPassColorAttachment{{View: t.levelViews[level], LoadOp: gputypes.LoadOpClear, StoreOp: gputypes.StoreOpStore}},
 		})
 		if err != nil {
 			return &Error{Op: "begin mip pass", Err: err}
@@ -289,24 +194,7 @@ func (t *Texture) generateMips(enc *wgpu.CommandEncoder) error {
 		if err := pass.End(); err != nil {
 			return &Error{Op: "end mip pass", Err: err}
 		}
-		transition(enc, t.mipScratch[level], gputypes.TextureUsageRenderAttachment, gputypes.TextureUsageCopySrc)
-		transitionLevel(enc, t.texture, level, previous, gputypes.TextureUsageCopyDst)
-		enc.CopyTextureToTexture(t.mipScratch[level], t.texture, []wgpu.TextureCopy{{
-			Source:      wgpu.ImageCopyTexture{Texture: t.mipScratch[level]},
-			Destination: wgpu.ImageCopyTexture{Texture: t.texture, MipLevel: uint32(level)},
-			Size:        wgpu.Extent3D{Width: uint32(w), Height: uint32(h), DepthOrArrayLayers: 1},
-		}})
-		// The next pass samples this level, and callers sample the chain.
-		transitionLevel(enc, t.texture, level, gputypes.TextureUsageCopyDst, gputypes.TextureUsageTextureBinding)
 	}
-	last := t.mipLevels - 1
-	transitionLevel(enc, t.texture, last, gputypes.TextureUsageTextureBinding, gputypes.TextureUsageCopySrc)
-	enc.CopyTextureToBuffer(t.texture, sink, []wgpu.BufferTextureCopy{{
-		BufferLayout: wgpu.ImageDataLayout{BytesPerRow: rowAlign, RowsPerImage: 1},
-		TextureBase:  wgpu.ImageCopyTexture{Texture: t.texture, MipLevel: uint32(last)},
-		Size:         wgpu.Extent3D{Width: 1, Height: 1, DepthOrArrayLayers: 1},
-	}})
-	transitionLevel(enc, t.texture, last, gputypes.TextureUsageCopySrc, gputypes.TextureUsageTextureBinding)
 	return nil
 }
 
@@ -328,7 +216,6 @@ func (t *Texture) regenerateMips() error {
 	}
 	r.device.Poll(wgpu.PollWait)
 	r.device.FreeCommandBuffer(cmd)
-	t.mipsFilled = true
 	return nil
 }
 

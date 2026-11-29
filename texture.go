@@ -38,29 +38,16 @@ type Texture struct {
 	colorView *wgpu.TextureView
 	// The fields below exist only for a mipmapped render target; see
 	// mipgen_target.go. levelGroups sample one level each through the
-	// renderer's mip sampler; mipScratch holds the target each level is
-	// drawn into before it is copied; mipFrame is the last frame that
-	// regenerated the chain.
-	levelViews      []*wgpu.TextureView
-	levelGroups     []*wgpu.BindGroup
-	mipScratch      []*wgpu.Texture
-	mipScratchViews []*wgpu.TextureView
-	mipFrame        uint64
+	// renderer's mip sampler. mipFrame is the last frame that regenerated the chain.
+	levelViews  []*wgpu.TextureView
+	levelGroups []*wgpu.BindGroup
+	mipFrame    uint64
 
 	// The fields below are accessed only on the renderer executor.
 	closed bool
 	// written is set once pixels have been uploaded or a RenderTo pass has
 	// completed, so ReadPixels can refuse a texture with undefined contents.
 	written bool
-	// drawn is set once a RenderTo pass has completed. gogpu's usage tracker
-	// then holds the attachment usage for good, and ReadPixels must not copy
-	// from the texture directly; see readPixelsByBlit.
-	drawn bool
-	// mipsFilled is set once every level below 0 holds supplied or generated
-	// texels and rests in the sampled layout. A first Update writes only
-	// level 0, so generateMips must then start the lower levels from the
-	// undefined layout rather than the sampled one.
-	mipsFilled bool
 }
 
 // TextureOptions configures UploadTexture and NewTexture.
@@ -385,9 +372,6 @@ func (t *Texture) writeLevels(pixels [][]byte) error {
 		w, h = max(1, w/2), max(1, h/2)
 	}
 	t.written = true
-	if len(pixels) == t.mipLevels {
-		t.mipsFilled = true
-	}
 	return nil
 }
 
@@ -488,15 +472,10 @@ func (t *Texture) readPixels(ctx context.Context) (*image.NRGBA, error) {
 	if err != nil {
 		return nil, &Error{Op: "create encoder", Err: err}
 	}
-	if t.drawn {
+	if t.format == gputypes.TextureFormatRGBA16Float {
 		return t.readByBlit(ctx, enc, staging, stride, t.group, t.width, t.height)
 	}
-	// A sampled texture rests in the TextureBinding state: gogpu leaves it
-	// there after every write and does not track sampling. The copy needs
-	// CopySrc, and later sampling needs the texture put back.
-	transition(enc, t.texture, gputypes.TextureUsageTextureBinding, gputypes.TextureUsageCopySrc)
 	encodeReadback(enc, t.texture, staging, t.width, t.height, stride)
-	transition(enc, t.texture, gputypes.TextureUsageCopySrc, gputypes.TextureUsageTextureBinding)
 	cmd, err := r.submit(enc)
 	if err != nil {
 		return nil, err
@@ -509,26 +488,9 @@ func (t *Texture) readPixels(ctx context.Context) (*image.NRGBA, error) {
 	return img, nil
 }
 
-// readByBlit reads back w×h texels of the level that group binds, from a
-// texture that has been drawn into; level 0 of the full view by default. Once a
-// texture has been a render attachment, gogpu's usage tracker records that
-// usage and, before any later submission that copies from the texture,
-// records its own barrier from the attachment layout. On Vulkan the texture
-// is in the sampled layout by then, so that barrier and every one after it
-// name the wrong state, and nothing recorded in the command buffer runs
-// before it. Sampling is not tracked, so the texture is instead drawn into
-// a scratch target that has no TextureBinding usage, and the scratch target
-// is copied out exactly as the main target is. The scratch target is new,
-// so its first pass starts from the undefined layout. Rendering a same-size
-// quad loads level 0 by integer pixel coordinates, independent of the
-// sampling filter, mip selection and wrapping mode.
-//
-// Sampling an SRGB texture decodes it, so its scratch target is also sRGB
-// and encodes the texels back on write. A view of the texture as
-// RGBA8Unorm would avoid the round trip, but gogpu v0.34.5 honours view
-// formats only on Vulkan: Metal never sets PixelFormatView and DX12
-// creates the texture with a fully typed format. A Float16 texture is
-// converted to RGBA8Unorm by the write.
+// readByBlit loads the bound mip level by integer pixel coordinates. Writing
+// to an 8-bit attachment converts Float16 for readback. An sRGB attachment
+// encodes the sampled linear values back to sRGB when inspecting mip levels.
 func (t *Texture) readByBlit(ctx context.Context, enc *wgpu.CommandEncoder, staging *wgpu.Buffer, stride int, group *wgpu.BindGroup, w, h int) (_ *image.NRGBA, err error) {
 	r := t.r
 	format := gputypes.TextureFormatRGBA8Unorm
@@ -575,7 +537,6 @@ func (t *Texture) readByBlit(ctx context.Context, enc *wgpu.CommandEncoder, stag
 		enc.DiscardEncoding()
 		return nil, &Error{Op: "end texture readback blit", Err: err}
 	}
-	transition(enc, scratch, gputypes.TextureUsageRenderAttachment, gputypes.TextureUsageCopySrc)
 	encodeReadback(enc, scratch, staging, w, h, stride)
 	cmd, err := r.submit(enc)
 	if err != nil {
