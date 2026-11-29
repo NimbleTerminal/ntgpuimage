@@ -33,6 +33,14 @@ On the Apple M5 Max, the original runtime-input shader returned
 `0xffffffff` for `firstLeadingBit(0xffffffffu)` with released naga and
 `31` with the fix. The signed all-ones case still returned `-1`.
 
+The same workspace with local wgpu commit `aded1d2` passed `task validate`
+on the Mac and the GB10 Vulkan gate with zero validation errors. On the M5
+Max, a WGSL compute shader divided 200,000 seeded pairs of `float32` inputs.
+Go and Metal differed on 57,150 quotients with default compilation, by at
+most 2 ULP. With `ShaderModuleDescriptor.MetalSafeMath` enabled for that
+module, all 200,000 results matched. The compatibility path for older Metal runtimes
+has yet to be exercised on hardware.
+
 ## What the tests cover
 
 - Rendering with and without depth, resizing, and frame sequence numbers.
