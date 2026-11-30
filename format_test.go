@@ -128,11 +128,6 @@ func allBytes() *image.NRGBA {
 
 // TestSRGBTextureRoundTrip: sRGB storage changes only what shaders see. ReadPixels
 // returns the stored bytes after uploads, updates, and render passes.
-//
-// Each case has its own renderer. gogpu v0.34.5 frees a texture's tracker
-// index on Release without clearing the device tracker's state for it, so
-// a texture that reuses the index inherits a stale usage, and on Vulkan
-// its first submission starts with a barrier from the wrong layout.
 func TestSRGBTextureRoundTrip(t *testing.T) {
 	want := allBytes()
 	check := func(t *testing.T, tex *Texture) {
