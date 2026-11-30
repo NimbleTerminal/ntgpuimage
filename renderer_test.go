@@ -553,3 +553,32 @@ func TestReadPixelsNeedsAFrame(t *testing.T) {
 		t.Fatal("ReadPixels after Resize, before any draw, succeeded")
 	}
 }
+
+// The color readback ends each Render. The depth attachment remains in use
+// across both frames until the explicit read after the second clear.
+func TestConsecutiveFrameDepthClears(t *testing.T) {
+	ctx := context.Background()
+	r := newTestRenderer(t, Options{Width: 4, Height: 4, DepthFormat: gputypes.TextureFormatDepth32Float})
+	for _, depth := range []float32{0.25, 0.75} {
+		_, _, err := r.Render(ctx, func(f *Frame) error {
+			pass, err := f.Encoder.BeginRenderPass(&wgpu.RenderPassDescriptor{
+				ColorAttachments: []wgpu.RenderPassColorAttachment{{View: f.Color, LoadOp: gputypes.LoadOpClear, StoreOp: gputypes.StoreOpStore}},
+				DepthStencilAttachment: &wgpu.RenderPassDepthStencilAttachment{
+					View: f.Depth, DepthLoadOp: gputypes.LoadOpClear, DepthStoreOp: gputypes.StoreOpStore,
+					DepthClearValue: depth, StencilReadOnly: true,
+				},
+			})
+			if err != nil {
+				return err
+			}
+			return pass.End()
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, _, err := r.ReadDepth(ctx, 1, 1)
+	if err != nil || got != 0.75 {
+		t.Fatalf("depth after second clear = %v, %v; want 0.75", got, err)
+	}
+}

@@ -40,6 +40,10 @@ if [ -z "$system" ]; then
 	export LD_LIBRARY_PATH="$(dirname "$library")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
 
+echo "Go workspace: $(go env GOWORK)"
+go list -m -f '{{.Path}} {{.Version}} {{with .Replace}}=> {{.Path}} {{.Version}} {{end}}{{.Dir}}' github.com/gogpu/wgpu github.com/gogpu/naga
+
+export VK_KHRONOS_VALIDATION_VALIDATE_SYNC=1
 export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
 export VK_LOADER_DEBUG=layer # logs the layers it loads, which is checked below
 export GPUIMAGE_GPU_TEST=1
