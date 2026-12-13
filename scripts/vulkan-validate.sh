@@ -54,7 +54,7 @@ status=0
 go test -count=1 -v "$@" . >"$log" 2>&1 || status=$?
 grep -E '^(--- (FAIL|SKIP)|ok|FAIL|PASS)|adapter:' "$log" || true
 
-if ! grep -q 'VK_LAYER_KHRONOS_validation' "$log"; then
+if ! grep -Eq 'Insert(ed)? (instance|device) layer "VK_LAYER_KHRONOS_validation"' "$log"; then
 	echo "vulkan-validate: the validation layer was not loaded" >&2
 	exit 1
 fi

@@ -23,8 +23,8 @@ type Options struct {
 	Label       string // optional prefix for GPU object labels
 
 	// Backends restricts native backend selection. Zero uses wgpu's default GPU APIs.
-	// Set ForceFallback or include BackendsSoftware to request the software backend. On macOS, build with the
-	// wgpu_moltenvk tag to include Vulkan alongside Metal.
+	// Set ForceFallback or include BackendsSoftware to request the software backend.
+	// On macOS, build with the wgpu_moltenvk tag to include Vulkan alongside Metal.
 	Backends gputypes.Backends
 	// PowerPreference is forwarded to RequestAdapter.
 	PowerPreference gputypes.PowerPreference

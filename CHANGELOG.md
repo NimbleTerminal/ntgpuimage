@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Upgraded wgpu to v0.35.6, gpucontext to v0.32.1, gputypes to v0.9.2,
-  goffi to v0.6.8, naga to v0.22.7, and x/sys to v0.50.0.
+- Upgraded wgpu to v0.35.7, gpucontext to v0.32.1, gputypes to v0.9.2,
+  goffi to v0.6.8, naga to v0.22.8, and x/sys to v0.51.0.
 - wgpu registers native backends automatically. Use `ForceFallback` or
   include `BackendsSoftware` to request the software backend. On macOS, build with
   `-tags wgpu_moltenvk` to enable Vulkan alongside Metal.
