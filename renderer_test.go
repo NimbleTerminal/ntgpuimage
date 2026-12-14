@@ -582,3 +582,20 @@ func TestConsecutiveFrameDepthClears(t *testing.T) {
 		t.Fatalf("depth after second clear = %v, %v; want 0.75", got, err)
 	}
 }
+
+// Both passes write the same subresource before the renderer records its copy.
+func TestClearFrameColorTwice(t *testing.T) {
+	r := newTestRenderer(t, Options{Width: 2, Height: 2})
+	img, _, err := r.Render(context.Background(), func(f *Frame) error {
+		if err := clearTo(gputypes.Color{R: 1, A: 1})(f); err != nil {
+			return err
+		}
+		return clearTo(gputypes.Color{G: 1, A: 1})(f)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := img.NRGBAAt(0, 0); got.R != 0 || got.G != 255 || got.B != 0 || got.A != 255 {
+		t.Fatalf("second clear produced %v, want opaque green", got)
+	}
+}

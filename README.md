@@ -398,20 +398,28 @@ for a single pixel. All these readbacks share cancellable mapping and `Stats`.
 
 With [Task](https://taskfile.dev) installed, `task list` shows every task.
 
-Releases require only upstream GoGPU tags. Downstream applications that
-need pre-upstream Metal, iOS, Vulkan, or browser HAL fixes can add a
-`replace github.com/gogpu/wgpu => github.com/neomantra/wgpu ...` directive in
-their own main module's `go.mod` (Go ignores `replace` directives in
-imported dependencies). See the `integration/wgpu-0.35` branch for the
-current validated fork pseudo-version.
+The `integration/wgpu-0.35` branch pins `github.com/neomantra/wgpu`
+`v0.0.0-20261213223344-84bcc0aa131c` (`local/v0.35.7-fixes`, rebased onto
+upstream `wgpu v0.35.7`) for Vulkan attachment synchronization and buffer
+limits, Metal runtime-array entry points, private depth/stencil storage,
+iOS selector guards, Objective-C autorelease fixes, opt-in safe arithmetic,
+and browser external-image/JS handle interop. Naga comes from the upstream
+v0.22.8 release. For unsigned WGSL inputs on Metal,
+`31u - countLeadingZeros(x)` works around that release's
+`firstLeadingBit(0xffffffffu)` bug.
 
-To test unpublished wgpu and naga changes from sibling checkouts, run
-`go work init . ../wgpu ../naga` here. `go list -m -f '{{.Path}} {{.Dir}}'
-github.com/gogpu/wgpu github.com/gogpu/naga` shows which checkouts are active.
-Use `GOWORK=off task validate` to test the released versions in `go.mod`.
-The remote Vulkan task excludes local workspace files when copying this
-tree; choose a `REMOTE_DIR` outside any workspace on the test host to test
-the committed dependency revisions there.
+Consumers need the wgpu `replace` from this repository's `go.mod` in each
+main module they build, including separately built examples. The pseudo-version
+pins an exact commit. When updating it, push the wgpu commit first, then update
+the consumer pins. Once an upstream release contains the fixes, require that
+version and remove the replacement.
+
+For local edits, check out the fixes branch in `../wgpu` and run
+`go work init . ../wgpu` here (or `go work use ../wgpu` in an existing
+workspace). Keep `go.work` local. Run `GOWORK=off task validate` to test the
+committed pins. The remote Vulkan task excludes local workspace files when
+copying this tree; choose a `REMOTE_DIR` outside any workspace on the test host
+to verify the same pins there.
 
 | Task | Runs | Needs |
 | --- | --- | --- |

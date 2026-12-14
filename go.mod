@@ -14,3 +14,5 @@ require (
 	github.com/gogpu/naga v0.22.8 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 )
+
+replace github.com/gogpu/wgpu => github.com/neomantra/wgpu v0.0.0-20261213223344-84bcc0aa131c

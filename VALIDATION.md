@@ -10,7 +10,34 @@ Release checks run on 2026-12-13 with `GOWORK=off`, wgpu v0.35.7, gpucontext v0.
 | Browser WebGPU | Chrome 158.0.8127.108 on the same Mac, adapter `vendor=apple architecture=metal-3 fallback=false` |
 | Vulkan | NVIDIA GB10, driver 580.178.04, Ubuntu 24.04.5 arm64, Go 1.27.4, Khronos validation layer 1.4.328 (synchronization validation enabled) |
 
-## Results
+## Integration branch
+
+On 2026-12-13, the following gates passed with `GOWORK=off`, the published
+`github.com/neomantra/wgpu` fork at `v0.0.0-20261213223344-84bcc0aa131c`
+(`local/v0.35.7-fixes`, rebased onto `wgpu v0.35.7`), and upstream
+`naga v0.22.8`:
+
+| Gate | Result |
+| --- | --- |
+| `GOWORK=off task validate` on Mac | CI passed. Metal passed 89 top-level tests and Chrome passed 86, with zero skips on both. |
+| `task test-vulkan-remote HOST=dwarfspark.local` on GB10 | 89 passed, zero skipped, zero Khronos synchronization validation errors. |
+| `GOWORK=off task fuzz-smoke` | All four native targets passed, 10 seconds each. |
+
+On GB10, two color clears in one encoder (`TestClearFrameColorTwice`) return
+the expected green pixel on published upstream wgpu but produce a
+write-after-write synchronization validation error without the fork's
+render-pass subpass dependency. Clearing depth in two successive `Render`
+calls (`TestConsecutiveFrameDepthClears`) passes on both upstream and the
+integration branch. In a GPU-hidden Mac process, default construction
+returned `ErrNoAdapter` and `ForceFallback: true` selected the software
+renderer.
+
+Earlier on November 30, the `v0.35.6`-based fork at `a5928139318c` (with
+upstream `naga v0.22.7`) also passed all three gates with 89 Metal, 86
+Chrome, and 89 GB10 Vulkan tests, and a separate six-frame Xlib swapchain
+probe completed with zero validation errors on both GB10 and lavapipe.
+
+## Results on published v0.7.0 (upstream wgpu v0.35.7)
 
 | Check | Result |
 | --- | --- |
