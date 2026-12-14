@@ -1,28 +1,35 @@
 # Validation
 
-Release checks run on 2026-11-29 with wgpu v0.35.6, gputypes v0.9.2, and naga v0.22.7.
+Release checks run on 2026-12-13 with `GOWORK=off`, wgpu v0.35.7, gpucontext v0.32.1, gputypes v0.9.2, and naga v0.22.8.
 
 ## Test systems
 
 | Backend | System |
 | --- | --- |
-| Metal | Apple M5 Max, macOS 27.2.1, Go 1.27.4 |
-| Browser WebGPU | Chrome 158.0.8127.88 on the same Mac, adapter `vendor=apple architecture=metal-3 fallback=false` |
-| Vulkan | NVIDIA GB10, driver 580.178.04, Ubuntu 24.04.5 arm64, Go 1.27.3, Khronos validation layer 1.4.328 |
+| Metal | Apple M5 Max, macOS 27.2.1, Go 1.27.5 |
+| Browser WebGPU | Chrome 158.0.8127.108 on the same Mac, adapter `vendor=apple architecture=metal-3 fallback=false` |
+| Vulkan | NVIDIA GB10, driver 580.178.04, Ubuntu 24.04.5 arm64, Go 1.27.4, Khronos validation layer 1.4.328 (synchronization validation enabled) |
 
 ## Results
 
 | Check | Result |
 | --- | --- |
-| `task ci` | Passed native race tests, native and WASM vet, WASM build, and Node helper tests |
-| `task test-gpu` on Metal | 87 passed, 0 skipped |
-| `task test-browser` in headless Chrome | 84 passed, 0 skipped |
-| `task test-vulkan-remote HOST=dwarfspark.local` | 87 passed, 0 skipped, 0 Vulkan validation errors |
-| `task fuzz-smoke` | All four targets passed, 10 seconds per target |
+| `GOWORK=off task ci` | Passed native race tests, native and WASM vet, WASM build, and Node helper tests |
+| `GOWORK=off task test-gpu` on Metal | 88 passed, 0 skipped |
+| `GOWORK=off task test-browser` in headless Chrome | 85 passed, 0 skipped |
+| `task test-vulkan-remote HOST=dwarfspark.local` | 88 passed, 0 skipped, 0 Khronos synchronization validation errors |
+| `GOWORK=off task fuzz-smoke` | All four targets passed, 10 seconds per target |
 
 Counts include top-level tests and native fuzz targets. Subtests and individual
 seeds are excluded. Chrome runs one browser-specific test. The four fuzz
 targets run natively because Go reads seed directories from the filesystem.
+
+### Historical results on wgpu v0.35.6 (2026-11-29)
+
+Before adding `TestConsecutiveFrameDepthClears` and upgrading to wgpu v0.35.7
+and naga v0.22.8, the 2026-11-29 run on published wgpu v0.35.6 and naga v0.22.7
+passed 87 Metal tests, 84 Chrome tests, 87 GB10 Vulkan tests with zero
+validation errors, and all four fuzz targets.
 
 ### Local compiler validation
 
@@ -322,7 +329,7 @@ check lacks parentheses, so multiplication applies to the fallback value.
 The examples and texture tests list UV coordinates explicitly to avoid
 this bug. `TestDerivedUVShader` uses the affected expression and skips on
 Metal when pipeline creation fails. The test passes in Chrome and on Vulkan.
-The test passed on Metal in the November 29 run with naga v0.22.7.
+The test passes on Metal with naga v0.22.7 and v0.22.8.
 
 ## Not tested
 

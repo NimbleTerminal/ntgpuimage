@@ -16,7 +16,7 @@ The library manages the render target, texture resources, GPU execution, and
 readback. Shaders, pipelines, buffers, and drawing use upstream WebGPU types
 directly.
 
-The current release is v0.6.0. The API may change before v1.0.
+The current release is v0.7.0. The API may change before v1.0.
 [DESIGN.md](DESIGN.md) explains the design and compares related GoGPU libraries.
 [VALIDATION.md](VALIDATION.md) records what was tested and how.
 
@@ -25,7 +25,7 @@ The current release is v0.6.0. The API may change before v1.0.
 Install the library:
 
 ```sh
-go get nimbleterminal.dev/ntgpuimage@v0.6.0
+go get nimbleterminal.dev/ntgpuimage@v0.7.0
 ```
 
 ```go
@@ -398,12 +398,20 @@ for a single pixel. All these readbacks share cancellable mapping and `Stats`.
 
 With [Task](https://taskfile.dev) installed, `task list` shows every task.
 
+Releases require only upstream GoGPU tags. Downstream applications that
+need pre-upstream Metal, iOS, Vulkan, or browser HAL fixes can add a
+`replace github.com/gogpu/wgpu => github.com/neomantra/wgpu ...` directive in
+their own main module's `go.mod` (Go ignores `replace` directives in
+imported dependencies). See the `integration/wgpu-0.35` branch for the
+current validated fork pseudo-version.
+
 To test unpublished wgpu and naga changes from sibling checkouts, run
 `go work init . ../wgpu ../naga` here. `go list -m -f '{{.Path}} {{.Dir}}'
 github.com/gogpu/wgpu github.com/gogpu/naga` shows which checkouts are active.
 Use `GOWORK=off task validate` to test the released versions in `go.mod`.
-The remote Vulkan task uses the test host's workspace. Set `REMOTE_DIR` to
-its ntgpuimage checkout to test the same dependency revisions there.
+The remote Vulkan task excludes local workspace files when copying this
+tree; choose a `REMOTE_DIR` outside any workspace on the test host to test
+the committed dependency revisions there.
 
 | Task | Runs | Needs |
 | --- | --- | --- |
@@ -490,10 +498,6 @@ Raw output, including throughput and allocations:
 
 ## Known limitations
 
-- naga v0.19.0 generates invalid Metal source for arithmetic on a component
-  of an indexed `let` or `const` array, such as `positions[i].x * 0.5`.
-  List the values explicitly, as the examples do. `TestDerivedUVShader`
-  reports when upstream fixes this.
 - The main color target cannot be sampled by a later pass. It has no
   `TextureBinding` usage. Draw into a `RenderTarget` texture with
   `Frame.RenderTo` instead.

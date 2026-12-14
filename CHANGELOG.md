@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## `0.7.0` — 2026-12-13
 
 - Upgraded wgpu to v0.35.7, gpucontext to v0.32.1, gputypes to v0.9.2,
   goffi to v0.6.8, naga to v0.22.8, and x/sys to v0.51.0.
